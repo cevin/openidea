@@ -7,6 +7,12 @@ import { useSdks } from "./api";
 export const SDK_TYPES = {
   jdk: { name: "JDK", key: "languages.java.jdk", directory: true, title: "Select Home Directory for JDK" },
   python: { name: "Python", key: "languages.python.interpreter", directory: false, title: "Select Python Interpreter" },
+  packageManager: {
+    name: "Package manager",
+    key: "languages.node.packageManager",
+    directory: false,
+    title: "Select package manager executable",
+  },
   node: { name: "Node.js", key: "languages.node.interpreter", directory: false, title: "Select Node.js Interpreter" },
   php: { name: "PHP", key: "languages.php.interpreter", directory: false, title: "Select PHP Interpreter" },
   ruby: { name: "Ruby", key: "languages.ruby.interpreter", directory: false, title: "Select Ruby Interpreter" },
@@ -26,6 +32,18 @@ export const SDK_TYPES = {
 } satisfies Partial<Record<SdkKind, { name: string; key: string; directory: boolean; title: string }>>;
 
 export type ManagedSdk = keyof typeof SDK_TYPES;
+
+export const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;
+export const managerKey = (manager: string) => `tools.${manager}.path`;
+
+function managerName(path: string) {
+  const file = path
+    .split(/[\\/]/)
+    .pop()
+    ?.toLowerCase()
+    .replace(/\.(cmd|exe|bat)$/, "");
+  return PACKAGE_MANAGERS.find((name) => name === file);
+}
 
 const registryKey = (kind: SdkKind) =>
   kind === "jdk"
@@ -69,7 +87,14 @@ export function useSdkRegistry() {
         const preview = probed[kind]?.find((sdk) => keyOf(sdk.path) === keyOf(path));
         entries.set(
           keyOf(path),
-          preview ?? { path, name: path, source: "added", version: null, home: null, extra: null },
+          preview ?? {
+            path,
+            name: (kind === "packageManager" && managerName(path)) || path,
+            source: "added",
+            version: null,
+            home: null,
+            extra: null,
+          },
         );
       }
       const values = [...entries.values()];

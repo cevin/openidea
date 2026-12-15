@@ -615,6 +615,33 @@ fn project_executables_apply_to_default_local_commands_only() {
 }
 
 #[test]
+fn package_manager_paths_follow_the_project_choice_for_local_scripts() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut settings = Settings::default();
+    settings.languages.node.package_manager = "pnpm".into();
+    settings.tools.entry("pnpm".into()).or_default().path = "tools/pnpm".into();
+    settings.tools.entry("npm".into()).or_default().path = "tools/npm".into();
+
+    let mut configs = [
+        run("npm", "npm", &["run", "dev"]),
+        run("npm", "npm", &["install"]),
+        run("npm", "pnpm", &["run", "build"]),
+        run("npm", "custom/npm", &["run", "test"]),
+        run("shell", "npm", &["install"]),
+    ];
+    configs[1].detected = false;
+    configs[2].extras.target = Some("container".into());
+    apply_to_run_configs(&mut configs, root, &settings);
+    assert_eq!(Path::new(&configs[0].command), root.join("tools/pnpm"));
+    assert_eq!(configs[0].args, ["run", "dev"]);
+    assert_eq!(Path::new(&configs[1].command), root.join("tools/npm"));
+    assert_eq!(configs[2].command, "pnpm");
+    assert_eq!(configs[3].command, "custom/npm");
+    assert_eq!(configs[4].command, "npm");
+}
+
+#[test]
 fn run_configs_use_selected_interpreter_and_package_manager() {
     if cfg!(windows) {
         return; // Unix paths and shells

@@ -129,6 +129,40 @@ it("keeps manual C# ahead of detection and does not write global.json on Cancel"
   expect(commands.settingsSet).not.toHaveBeenCalled();
 });
 
+it("shares multiple package manager installs between JavaScript, TypeScript and the SDK list", async () => {
+  const installed = [
+    { name: "pnpm", version: "10.1", path: "/opt/10/pnpm" },
+    { name: "pnpm", version: "9.2", path: "/opt/9/pnpm" },
+    { name: "npm", version: "11.1", path: "/opt/11/npm" },
+  ].map((s) => ({ ...s, source: "path", home: null, extra: null }));
+  vi.mocked(commands.sdkDetect).mockImplementation(async (kind) => ({
+    status: "ok",
+    data: kind === "packageManager" ? installed : [],
+  }));
+  await open({ primary: "javascript", languages: ["javascript"], evidence: ["package.json"] });
+  expect(screen.getByLabelText("Package manager")).toHaveTextContent("Auto");
+  nav("SDKs");
+  fireEvent.click(await screen.findByRole("option", { name: /pnpm 9.2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Use as Project SDK" }));
+  nav("Project");
+  expect(screen.getByLabelText("Package manager")).toHaveTextContent("pnpm");
+  expect(screen.getByLabelText("Package manager executable")).toHaveTextContent("pnpm 9.2");
+  await choose("TypeScript");
+  fireEvent.click(screen.getByLabelText("Package manager executable"));
+  expect(screen.queryByRole("option", { name: /npm 11.1/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("option", { name: /pnpm 10.1/ }));
+  fireEvent.click(screen.getByLabelText("Package manager"));
+  fireEvent.click(within(await screen.findByRole("listbox")).getByText("npm"));
+  fireEvent.click(screen.getByLabelText("Package manager executable"));
+  fireEvent.click(await screen.findByRole("option", { name: /npm 11.1/ }));
+  await act(async () => {
+    await applySettings();
+  });
+  expect(commands.settingsSet).toHaveBeenCalledWith("project", "tools.pnpm.path", JSON.stringify("/opt/10/pnpm"));
+  expect(commands.settingsSet).toHaveBeenCalledWith("project", "tools.npm.path", JSON.stringify("/opt/11/npm"));
+  expect(commands.settingsSet).toHaveBeenCalledWith("project", "languages.node.packageManager", JSON.stringify("npm"));
+});
+
 it("stages the SDK pin and applies it through the .NET command", async () => {
   await open({ primary: "csharp", languages: ["csharp"], evidence: ["Orders.csproj"] });
   fireEvent.click(screen.getByRole("button", { name: "SDK version" }));

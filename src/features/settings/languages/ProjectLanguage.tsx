@@ -44,9 +44,19 @@ const dotnet = {
   search: [".NET", "dotnet executable", "SDK version", "global.json"],
 };
 const node = {
-  sdks: ["node"] as const,
+  sdks: ["node", "packageManager"] as const,
   component: NodePage,
-  search: ["Node.js", "Node interpreter", "Package manager", "Preferred runtime"],
+  search: [
+    "Node.js",
+    "Node interpreter",
+    "Package manager",
+    "Package manager executable",
+    "npm",
+    "pnpm",
+    "Yarn",
+    "Bun",
+    "Preferred runtime",
+  ],
 };
 const jvm = {
   jvm: true,
@@ -90,7 +100,7 @@ const providers = new Map<string, Provider>([
     {
       name: "TypeScript",
       component: TypeScriptProject,
-      sdks: ["node", "typeScript"],
+      sdks: [...node.sdks, "typeScript"],
       search: [...node.search, "TypeScript version"],
     },
   ],

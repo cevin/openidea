@@ -1131,20 +1131,30 @@ fn is_nvm_version(name: &str) -> bool {
     })
 }
 
+const PACKAGE_MANAGERS: [&str; 4] = ["npm", "pnpm", "yarn", "bun"];
+
+fn package_manager(path: &Path, source: &str) -> Option<Sdk> {
+    let name = ide_run::wrap::program_name(path.to_str()?).to_ascii_lowercase();
+    if !PACKAGE_MANAGERS.contains(&name.as_str()) || !path.is_file() {
+        return None;
+    }
+    let version = query(path, &["--version"], VERSION_TIMEOUT);
+    if source == "added" && version.is_none() {
+        return None;
+    }
+    Some(Sdk { path: path.into(), name, version, source: source.to_owned(), home: None, extra: None })
+}
+
 fn package_managers() -> Vec<Sdk> {
-    let found: Vec<(&str, PathBuf)> =
-        ["npm", "pnpm", "yarn", "bun"].iter().filter_map(|n| Some((*n, which(n)?))).collect();
-    par_map(&found, |(name, path)| {
-        let version = query(path, &["--version"], VERSION_TIMEOUT);
-        Some(Sdk {
-            path: path.clone().into(),
-            name: (*name).to_owned(),
-            version,
-            source: "path".into(),
-            home: None,
-            extra: None,
-        })
-    })
+    // Corepack can point multiple manager names at the same shim. Keep each command distinct.
+    let path = search_path();
+    let mut seen = HashSet::new();
+    let found: Vec<_> = PACKAGE_MANAGERS
+        .into_iter()
+        .flat_map(|name| executables_in(name, std::env::split_paths(&path)))
+        .filter(|p| seen.insert(p.clone()))
+        .collect();
+    par_map(&found, |path| package_manager(path, "path"))
 }
 
 // ------------------------------------------------------------------ rust
@@ -1378,6 +1388,7 @@ pub fn inspect_sdk(kind: SdkKind, path: &Path, root: Option<&Path>) -> Option<Sd
     let (label, version) = match kind {
         SdkKind::Python => return python_interpreter_sdk(path, root),
         SdkKind::Php => return php_sdk(path, "added"),
+        SdkKind::PackageManager => return package_manager(path, "added"),
         SdkKind::Ruby => return crate::ruby::ruby_sdk(path, "added"),
         SdkKind::Rust => {
             let mut sdk = rust_sdk(path, "Rust".into(), "added", None)?;

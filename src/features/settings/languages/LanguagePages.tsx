@@ -22,6 +22,7 @@ import { FormGroup, GlobListEditor, Row, Section, Select, Toggle, type RowProps 
 import { usePageContext, useSetting } from "../components/context";
 import { PageLink } from "../pages/workflowControls";
 import { SdkField, tildify, useDetected, useJdtlsJdk } from "./components";
+import { managerKey, PACKAGE_MANAGERS } from "./sdkRegistry";
 import { isMavenThreadCount } from "./mavenThreads";
 import { MavenSettingsFields } from "./MavenSettingsFields";
 import { PathField, PathInput } from "./PathInput";
@@ -44,7 +45,7 @@ function SdkRow({
   const [value, set] = useSetting<string>(k);
   return (
     <Row label={label} hint={hint}>
-      <SdkField {...field} value={value} onChange={set} />
+      <SdkField {...field} value={value ?? ""} onChange={set} />
     </Row>
   );
 }
@@ -80,20 +81,26 @@ export function NodePage() {
   const [runtime, setRuntime] = useSetting<string>("languages.node.runtime");
   const [pm, setPm] = useSetting<string>("languages.node.packageManager");
   const { list } = useDetected("packageManager");
+  const [tools] = useSetting<Record<string, { path: string }>>("tools");
   const pmOptions = useMemo<SelectOption[]>(
     () => [
       { value: "", label: "Auto", detail: "from packageManager / lock file" },
-      ...(["npm", "pnpm", "yarn", "bun"] as const).map((name) => {
-        const found = list.find((s) => s.name === name);
+      ...PACKAGE_MANAGERS.map((name) => {
+        const selected = tools?.[name]?.path;
+        const found = list.find((s) => s.name === name && (selected ? s.path === selected : s.source === "path"));
         return {
           value: name,
           verbatim: true,
           label: name,
-          detail: found ? `${found.version ?? ""} ${tildify(found.path)}`.trim() : "not found",
+          detail: found
+            ? `${found.version ?? ""} ${tildify(found.path)}`.trim()
+            : selected
+              ? tildify(selected)
+              : "not found",
         };
       }),
     ],
-    [list],
+    [list, tools],
   );
   return (
     <FormGroup className={styles.toolchainSettings}>
@@ -107,6 +114,19 @@ export function NodePage() {
         <FieldRow label="Package manager" hint="Used by the npm run configurations detected from package.json scripts.">
           <Select value={pm} options={pmOptions} onChange={setPm} aria-label="Package manager" />
         </FieldRow>
+        {pm && (
+          <SdkRow
+            key={pm}
+            k={managerKey(pm)}
+            label="Package manager executable"
+            kind="packageManager"
+            manager={pm}
+            emptyLabel="Default"
+            emptyDetail={tx`${pm} on PATH`}
+            browseTitle="Select package manager executable"
+            aria-label="Package manager executable"
+          />
+        )}
       </Section>
       <Section title="Node.js" stackFields>
         <SdkRow

@@ -1263,8 +1263,14 @@ pub fn flutter_sdk_tool(root: &Path, s: &Settings, command: &str) -> Option<Path
 /// [`tool_command`] (Godot apps live outside the search path; `flutter` / `dart` follow the
 /// Flutter SDK setting).
 pub fn resolve_run_command(config: &mut RunConfig, root: &Path, s: &Settings) {
-    if matches!(config.command.as_str(), "composer" | "dotnet")
-        && config.extras.target.as_deref().is_none_or(|target| target.is_empty() || target == "local")
+    let manager = config.kind == "npm" && matches!(config.command.as_str(), "npm" | "pnpm" | "yarn" | "bun");
+    if (manager || matches!(config.command.as_str(), "composer" | "dotnet"))
+        && config
+            .extras
+            .target
+            .as_deref()
+            .or_else(|| run_target(config, s))
+            .is_none_or(|target| target.is_empty() || target == "local")
         && let Some(path) = tool_command(root, s, &config.command)
     {
         if config.command == "composer" && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("phar")) {

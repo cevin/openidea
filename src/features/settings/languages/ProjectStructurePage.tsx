@@ -73,7 +73,7 @@ import {
 import { initProjectRoots, useDetectedRoots } from "@/platform/projectRoots";
 import { FormGroup, Row, SearchLabel, Section } from "../components/Form";
 import { detectSdks } from "./api";
-import { SDK_TYPES, inspectSdk, useSdkRegistry, useSdkUpdate, type ManagedSdk } from "./sdkRegistry";
+import { SDK_TYPES, managerKey, inspectSdk, useSdkRegistry, useSdkUpdate, type ManagedSdk } from "./sdkRegistry";
 import { choosePath } from "@/platform/choosePath";
 import { PrimaryLanguage, useProjectLanguage } from "./ProjectLanguage";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
@@ -2126,17 +2126,22 @@ function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
       ...sdk,
       key: `${kind}:${sdk.path}`,
       kind,
-      kindLabel: SDK_TYPES[kind].name,
+      kindLabel: kind === "packageManager" ? tx("Package manager") : SDK_TYPES[kind].name,
+      displayName: kind === "packageManager" && sdk.version ? `${sdk.name} ${sdk.version}` : sdk.name,
       added: registry.added(kind, sdk.path),
     })),
   );
   const activeSdk = rows.find((r) => r.key === selectedKey) ?? rows[0];
-  const setting = SDK_TYPES[activeSdk?.kind ?? kinds[0] ?? "jdk"].key;
+  const setting =
+    activeSdk?.kind === "packageManager"
+      ? managerKey(activeSdk.name)
+      : SDK_TYPES[activeSdk?.kind ?? kinds[0] ?? "jdk"].key;
+  const manager = form.useValue(SDK_TYPES.packageManager.key);
   const current = form.useValue(setting);
 
   const pick = async (kind: ManagedSdk, previous?: string) => {
     setAddError(null);
-    const { title, directory, key, name } = SDK_TYPES[kind];
+    const { title, directory, name } = SDK_TYPES[kind];
     const picked = await choosePath({ directory, title: tx(title), defaultPath: previous });
     if (!picked) return;
     setProbing(true);
@@ -2150,8 +2155,12 @@ function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
         );
         return;
       }
+      if (previous && kind === "packageManager" && activeSdk && sdk.name !== activeSdk.name) {
+        setAddError(tx`Select a valid ${activeSdk.name} executable.`);
+        return;
+      }
       update(kind, sdk, previous);
-      if (previous && current === previous) form.set(key, sdk.path);
+      if (previous && current === previous) form.set(setting, sdk.path);
       setSelectedKey(`${kind}:${sdk.path}`);
     } catch (e) {
       setAddError(e instanceof Error ? e.message : String(e));
@@ -2185,7 +2194,12 @@ function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
                     ? [{ label: tx("Download JDK…"), icon: "download" as const, run: () => setDownloading(true) }]
                     : []),
                   ...kinds.map((kind) => ({
-                    label: kind === "jdk" ? tx("Add JDK from Disk…") : tx`Add ${SDK_TYPES[kind].name} from Disk…`,
+                    label:
+                      kind === "jdk"
+                        ? tx("Add JDK from Disk…")
+                        : kind === "packageManager"
+                          ? tx("Add Package Manager from Disk…")
+                          : tx`Add ${SDK_TYPES[kind].name} from Disk…`,
                     icon: "folder-open" as const,
                     run: () => void pick(kind),
                   })),
@@ -2236,7 +2250,7 @@ function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
                 onClick={() => setSelectedKey(r.key)}
               >
                 <Icon name="settings" size={14} />
-                <span className={styles.sideItemLabel}>{r.name}</span>
+                <span className={styles.sideItemLabel}>{r.displayName}</span>
                 <span className={styles.badge}>{r.kindLabel}</span>
               </button>
             ))}
@@ -2278,8 +2292,13 @@ function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
                 className={styles.sdkAction}
                 size="small"
                 variant="secondary"
-                disabled={current === activeSdk.path}
-                onClick={() => form.set(setting, activeSdk.path)}
+                disabled={
+                  current === activeSdk.path && (activeSdk.kind !== "packageManager" || manager === activeSdk.name)
+                }
+                onClick={() => {
+                  if (activeSdk.kind === "packageManager") form.set(SDK_TYPES.packageManager.key, activeSdk.name);
+                  form.set(setting, activeSdk.path);
+                }}
               >
                 <T>Use as Project SDK</T>
               </Button>

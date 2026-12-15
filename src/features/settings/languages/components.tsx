@@ -48,6 +48,8 @@ export function useDetected(kind: SdkKind): { list: Sdk[]; loading: boolean; err
 
 export interface SdkFieldProps {
   kind: SdkKind;
+  /** The executable selector for one of npm, pnpm, yarn or bun. */
+  manager?: string;
   value: string;
   onChange: (path: string) => void;
   /** Label of the empty value ("Auto-detect", "Bundled"…); omitted = no empty choice. */
@@ -84,6 +86,7 @@ const DOWNLOAD_JDK = "\u0000download-jdk";
 /** IDEA's SDK combo: detected installations, the current custom path, and a browse button; JDK combos also offer Download JDK…. */
 export function SdkField({
   kind,
+  manager,
   value,
   onChange,
   emptyLabel,
@@ -106,12 +109,18 @@ export function SdkField({
     if (emptyLabel !== undefined) out.push({ value: "", label: emptyLabel, detail: emptyDetail });
     out.push(...(extra ?? []));
     for (const sdk of list) {
-      if (excluded.has(norm(sdk.path))) continue;
+      if ((manager && sdk.name !== manager) || excluded.has(norm(sdk.path))) continue;
       const major = minJava ? javaMajor(sdk.version) : null;
       const tooOld = major !== null && !!minJava && major < minJava;
       const detail = tooOld ? tx`too old, needs JDK ${minJava}+ · ${tildify(sdk.path)}` : tildify(sdk.path);
       if (out.some((option) => option.value === sdk.path)) continue;
-      out.push({ value: sdk.path, verbatim: true, label: sdk.name, detail, icon: optionIcon?.(sdk) });
+      out.push({
+        value: sdk.path,
+        verbatim: true,
+        label: manager && sdk.version ? `${manager} ${sdk.version}` : sdk.name,
+        detail,
+        icon: optionIcon?.(sdk),
+      });
     }
     if (value && !out.some((o) => o.value === value)) {
       out.push(
@@ -122,9 +131,10 @@ export function SdkField({
     }
     if (kind === "jdk") out.push({ value: DOWNLOAD_JDK, label: "Download JDK…", icon: "plus" });
     return out;
-  }, [list, value, emptyLabel, emptyDetail, extra, exclude, optionIcon, kind, minJava, invalid]);
+  }, [list, manager, value, emptyLabel, emptyDetail, extra, exclude, optionIcon, kind, minJava, invalid]);
   const [downloading, setDownloading] = useState(false);
   const update = useSdkUpdate();
+  const [pickError, setPickError] = useState<string | null>(null);
   const browse = async () => {
     const picked = await choosePath({
       directory: !!directory,
@@ -133,11 +143,20 @@ export function SdkField({
     });
     if (!picked) return;
     const sdk = await inspectSdk(kind, picked).catch(() => null);
+    if (manager && sdk?.name !== manager) {
+      setPickError(tx`Select a valid ${manager} executable.`);
+      return;
+    }
+    setPickError(null);
     if (sdk) update(kind, sdk);
     onChange(sdk?.path ?? picked);
   };
-  const choose = (v: string) => (v === DOWNLOAD_JDK ? setDownloading(true) : onChange(v));
-  const problem = useSdkProblem(value, validate);
+  const choose = (v: string) => {
+    setPickError(null);
+    if (v === DOWNLOAD_JDK) setDownloading(true);
+    else onChange(v);
+  };
+  const problem = useSdkProblem(value, validate) ?? pickError;
   const field = (
     <span className={styles.sdkField}>
       {validate ? (
@@ -177,7 +196,7 @@ export function SdkField({
       )}
     </span>
   );
-  return validate ? (
+  return validate || problem ? (
     <span className={styles.sdkEditable}>
       {field}
       {problem && (

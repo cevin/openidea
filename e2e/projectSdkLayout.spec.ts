@@ -47,3 +47,45 @@ test("Project Structure SDKs keeps selection and selected details usable in a co
   await useSdk.click();
   await expect(useSdk).toBeDisabled();
 });
+
+test("JavaScript package managers follow the project SDK and keep separate executable choices", async ({
+  workbench: page,
+}) => {
+  await stubDesktop(page);
+  await page.setViewportSize({ width: 540, height: 720 });
+  await page.evaluate(async () => {
+    window.__ipc.handlers.project_languages = () => ({
+      primary: "javascript",
+      languages: ["javascript"],
+      evidence: ["package.json"],
+    });
+    window.__ipc.handlers.sdk_detect = ({ kind }) =>
+      kind === "packageManager"
+        ? ["npm", "pnpm"].map((name) => ({
+            name,
+            path: `/tools/${name}`,
+            version: "10.0.0",
+            home: null,
+            extra: null,
+            source: "path",
+          }))
+        : [];
+    const path = "/src/platform/actions.ts";
+    await (await import(/* @vite-ignore */ path)).executeAction("file.projectStructure");
+  });
+  const dialog = page.getByRole("dialog", { name: "Project Structure" });
+  await expect(dialog.getByRole("button", { name: "Package manager", exact: true })).toHaveText(/Auto/);
+  await dialog.getByRole("navigation").getByText("SDKs", { exact: true }).click();
+  await dialog.getByRole("option", { name: /pnpm 10/ }).click();
+  await dialog.getByRole("button", { name: "Use as Project SDK" }).click();
+  await dialog.getByRole("navigation").getByText("Project", { exact: true }).click();
+  const executable = dialog.getByRole("button", { name: "Package manager executable" });
+  await expect(executable).toContainText("pnpm 10.0.0");
+  await dialog.getByRole("button", { name: "Package manager", exact: true }).click();
+  await page.getByRole("listbox").getByText("npm", { exact: true }).click();
+  await expect(executable).toContainText("Default");
+  await executable.click();
+  await expect(page.getByRole("option", { name: /pnpm/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /npm 10/ }).click();
+  await expect(executable).toContainText("npm 10.0.0");
+});
