@@ -43,5 +43,7 @@ test("Project Structure SDKs keeps selection and selected details usable in a co
   await list.getByRole("option", { name: /Python 3.12/ }).click();
   await expect(path).toHaveValue("/usr/bin/python3");
   await expect(details.getByText("3.12.2", { exact: true })).toBeVisible();
-  await expect(useSdk).toHaveCount(0);
+  await expect(useSdk).toBeEnabled();
+  await useSdk.click();
+  await expect(useSdk).toBeDisabled();
 });

@@ -18,6 +18,7 @@ import {
   ZigPage,
 } from "./LanguagePages";
 import { PythonInterpreterPage } from "./PythonInterpreterPage";
+import type { ManagedSdk } from "./sdkRegistry";
 import styles from "./Sdk.module.css";
 
 function TypeScriptProject() {
@@ -33,22 +34,32 @@ interface Provider {
   name: string;
   component?: ComponentType;
   jvm?: boolean;
+  sdks?: readonly ManagedSdk[];
   search: string[];
 }
 
-const dotnet = { component: DotnetPage, search: [".NET", "dotnet executable", "SDK version", "global.json"] };
-const node = { component: NodePage, search: ["Node.js", "Node interpreter", "Package manager", "Preferred runtime"] };
+const dotnet = {
+  sdks: ["dotnetCli"] as const,
+  component: DotnetPage,
+  search: [".NET", "dotnet executable", "SDK version", "global.json"],
+};
+const node = {
+  sdks: ["node"] as const,
+  component: NodePage,
+  search: ["Node.js", "Node interpreter", "Package manager", "Preferred runtime"],
+};
 const jvm = {
   jvm: true,
+  sdks: ["jdk", "maven"] as const,
   search: ["Project SDK", "SDK", "Language level", "Compiler output", "Language Server", "JDK"],
 };
 const providers = new Map<string, Provider>([
   ["c", { name: "C", component: CMakeProfiles, search: ["CMake"] }],
   ["cpp", { name: "C++", component: CMakeProfiles, search: ["CMake"] }],
   ["csharp", { name: "C#", ...dotnet }],
-  ["dart", { name: "Dart", component: FlutterPage, search: ["Flutter SDK path"] }],
+  ["dart", { name: "Dart", component: FlutterPage, sdks: ["flutter"], search: ["Flutter SDK path"] }],
   ["fsharp", { name: "F#", ...dotnet }],
-  ["go", { name: "Go", component: GoPage, search: ["GOROOT", "Project GOPATH"] }],
+  ["go", { name: "Go", component: GoPage, sdks: ["go"], search: ["GOROOT", "Project GOPATH"] }],
   ["java", { name: "Java", ...jvm }],
   ["javascript", { name: "JavaScript", ...node }],
   ["kotlin", { name: "Kotlin", ...jvm }],
@@ -57,24 +68,34 @@ const providers = new Map<string, Provider>([
     {
       name: "PHP",
       component: PhpPage,
+      sdks: ["php"],
       search: ["PHP language level", "PHP interpreter", "Composer executable", "PHPStan", "Xdebug", "Run on target"],
     },
   ],
-  ["python", { name: "Python", component: PythonInterpreterPage, search: ["Python interpreter"] }],
-  ["ruby", { name: "Ruby", component: RubyPage, search: ["Ruby interpreter"] }],
+  ["python", { name: "Python", component: PythonInterpreterPage, sdks: ["python"], search: ["Python interpreter"] }],
+  ["ruby", { name: "Ruby", component: RubyPage, sdks: ["ruby"], search: ["Ruby interpreter"] }],
   [
     "rust",
     {
       name: "Rust",
       component: RustPage,
-      search: ["Toolchain location", "Standard library", "Cargo", "External Linter", "Rustfmt"],
+      sdks: ["rust"],
+      search: ["Toolchain location", "Standard library", "Cargo", "External Linters", "Rustfmt"],
     },
   ],
   ["scala", { name: "Scala", ...jvm }],
-  ["swift", { name: "Swift", component: SwiftPage, search: ["Xcode"] }],
-  ["typescript", { name: "TypeScript", component: TypeScriptProject, search: [...node.search, "TypeScript version"] }],
+  ["swift", { name: "Swift", component: SwiftPage, sdks: ["xcode"], search: ["Xcode"] }],
+  [
+    "typescript",
+    {
+      name: "TypeScript",
+      component: TypeScriptProject,
+      sdks: ["node", "typeScript"],
+      search: [...node.search, "TypeScript version"],
+    },
+  ],
   ["vb", { name: "VB.NET", ...dotnet }],
-  ["zig", { name: "Zig", component: ZigPage, search: ["Zig toolchain"] }],
+  ["zig", { name: "Zig", component: ZigPage, sdks: ["zig"], search: ["Zig toolchain"] }],
 ]);
 
 const empty: ProjectLanguages = { primary: null, languages: [], evidence: [] };

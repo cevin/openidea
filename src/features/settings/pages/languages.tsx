@@ -120,10 +120,12 @@ export const LANGUAGE_PAGES: PageSpec[] = [
   },
   {
     id: "languages.dotnet",
+    projectScope: true,
+    defaultScope: "project",
     title: ".NET",
     group: LANGUAGES_GROUP,
     order: 388,
-    keywords: ["dotnet", "c#", "csharp", ".net sdk", "global.json", "rollForward"],
+    keywords: ["dotnet", "dotnet executable", "c#", "csharp", ".net sdk", "global.json", "rollForward"],
     component: DotnetPage,
   },
   {

@@ -4,13 +4,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProject } from "@/platform/project";
-import { call, commands, type DotnetStatus } from "@/platform/ipc";
+import { call, commands, isTauri, type DotnetStatus } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { IconButton, Select, Spinner, T } from "@/ui";
 import { Row, Section } from "../components/Form";
-import { useAppliedSetting, useExternalValue, usePageContext } from "../components/context";
-import { PathInput } from "./PathInput";
-import { tildify } from "./components";
+import { useSetting, useExternalValue, usePageContext } from "../components/context";
+import { SdkField, tildify } from "./components";
 import styles from "./Sdk.module.css";
 
 /** The folder an SDK is installed in: `…/sdk/10.0.100` → `…/sdk`. */
@@ -27,7 +26,7 @@ interface Answer {
 export function DotnetPage() {
   const { pageId } = usePageContext();
   const staged = pageId === "projectStructure";
-  const executable = useAppliedSetting<string>("tools.dotnet.path");
+  const [executable, setExecutable] = useSetting<string>("tools.dotnet.path");
   const root = useProject((s) => s.project?.root ?? null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,13 +45,13 @@ export function DotnetPage() {
         error = message(e);
       }
       try {
-        status = await call(commands.sdkDotnetStatus());
+        if (isTauri()) status = await call(commands.sdkDotnetStatus(executable ?? null));
       } catch (e) {
         error = message(e);
       }
       if (request === latest.current) setAnswer({ root, status, error });
     },
-    [root],
+    [root, executable],
   );
   const pin = useExternalValue(pageId, "dotnetPin", answer?.status?.globalJson?.version ?? "", async (version) => {
     await call(commands.sdkDotnetPin(version));
@@ -60,7 +59,7 @@ export function DotnetPage() {
   });
   useEffect(() => {
     void load();
-  }, [load, executable, pin.current]);
+  }, [load, pin.current]);
   const run = (change?: () => Promise<unknown>) => {
     setBusy(true);
     void load(change).finally(() => setBusy(false));
@@ -118,16 +117,17 @@ export function DotnetPage() {
         </div>
       ))}
       <Section>
-        {staged && (
-          <PathInput
-            k="tools.dotnet.path"
-            file
-            label="dotnet executable"
-            placeholder="dotnet on PATH"
-            title="Select dotnet executable"
-            hint="Apply the path to refresh the installed SDKs."
+        <Row label="dotnet executable">
+          <SdkField
+            kind="dotnetCli"
+            value={executable ?? ""}
+            onChange={setExecutable}
+            emptyLabel="Default"
+            emptyDetail="dotnet on PATH"
+            browseTitle="Select dotnet executable"
+            aria-label="dotnet executable"
           />
-        )}
+        </Row>
         <Row label="SDK in use" hint={used && <div className={styles.path}>{sdkRoot(used.path)}</div>}>
           {current ? <span className={styles.path}>{effective ?? "—"}</span> : <Spinner size={14} />}
         </Row>

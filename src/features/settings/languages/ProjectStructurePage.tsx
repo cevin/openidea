@@ -30,11 +30,11 @@ import {
   T,
 } from "@/ui";
 import { SettingsFormContext, useSettingsForm } from "@/workbench/contributions";
-import { call, commands, isTauri, nextRequestId, type FileEntry, type Sdk } from "@/platform/ipc";
+import { call, commands, isTauri, nextRequestId, type FileEntry } from "@/platform/ipc";
 import { mergeLibraryGroups } from "@/platform/libraries";
 import type { BuildModel, LibraryGroup, WebArtifact } from "@/bindings";
 import { relativePath, useProject } from "@/platform/project";
-import { PageContext, useSearchQuery, useSetting, useSettingsFormFor } from "../components/context";
+import { PageContext, useSearchQuery, useSettingsFormFor } from "../components/context";
 import {
   applySettings,
   closeProjectStructure,
@@ -72,11 +72,12 @@ import {
 } from "@/platform/languageSettings";
 import { initProjectRoots, useDetectedRoots } from "@/platform/projectRoots";
 import { FormGroup, Row, SearchLabel, Section } from "../components/Form";
-import { detectSdks, forgetSdk, rememberSdk, useSdks, type SdkKind } from "./api";
+import { detectSdks } from "./api";
+import { SDK_TYPES, inspectSdk, useSdkRegistry, useSdkUpdate, type ManagedSdk } from "./sdkRegistry";
 import { choosePath } from "@/platform/choosePath";
 import { PrimaryLanguage, useProjectLanguage } from "./ProjectLanguage";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
-import { SdkField, tildify, useDetected, useJdtlsJdk, useProjectSetting } from "./components";
+import { SdkField, tildify, useJdtlsJdk, useProjectSetting } from "./components";
 import styles from "./Sdk.module.css";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
@@ -150,16 +151,7 @@ const ARTIFACT_KIND_OPTIONS: SelectOption[] = ARTIFACT_KINDS.map((k) => ({
 
 const FACET_KIND_OPTIONS: SelectOption[] = FACET_KINDS.map((kind) => ({ value: kind, label: FACET_LABELS[kind] }));
 
-const SDK_KINDS: Array<{ kind: SdkKind; label: string }> = [
-  { kind: "jdk", label: "JDK" },
-  { kind: "python", label: "Python" },
-  { kind: "node", label: "Node.js" },
-  { kind: "go", label: "Go" },
-  { kind: "rust", label: "Rust" },
-  { kind: "php", label: "PHP" },
-  { kind: "ruby", label: "Ruby" },
-  { kind: "maven", label: "Maven" },
-];
+const ALL_SDKS = Object.keys(SDK_TYPES) as ManagedSdk[];
 
 async function readDirs(root: string, path: string): Promise<DirNode[]> {
   if (!isTauri()) return [];
@@ -2115,83 +2107,66 @@ function ArtifactsSection() {
 // ---------------------------------------------------------------------------
 // 6. SDKs Section (IDEA 3-Column Master-Detail: SDK List | Selected SDK Details)
 
-function SdksSection() {
-  const byKind = useSdks((s) => s.byKind);
+function SdksSection({ kinds = ALL_SDKS }: { kinds?: readonly ManagedSdk[] }) {
+  const registry = useSdkRegistry();
+  const update = useSdkUpdate();
+  const form = useSettingsForm();
   const homeId = useId();
   const [downloading, setDownloading] = useState(false);
-  const [selectedKey, setSelectedKey] = useState<string>("");
-  const [projectJdk, setProjectJdk] = useProjectSetting<string>("languages.java.jdk");
-  const [addedJdks, setAddedJdks] = useSetting<string[] | undefined>("languages.java.addedJdks", "global");
+  const [selectedKey, setSelectedKey] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  useDetected("jdk");
-
-  const addJdkFromDisk = async () => {
-    setAddError(null);
-    const picked = await choosePath({ directory: true, title: tx("Select Home Directory for JDK") });
-    if (!picked) return;
-    let sdk: Sdk | null;
-    try {
-      sdk = await call(commands.sdkJdkAt(picked));
-    } catch (e) {
-      // Not a verdict on the directory: say what failed instead of calling it invalid.
-      setAddError(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    if (!sdk) {
-      setAddError(tx`The selected directory is not a valid home for JDK: ${tildify(picked)}`);
-      return;
-    }
-    const added = addedJdks ?? [];
-    if (!added.includes(sdk.path)) setAddedJdks([...added, sdk.path]);
-    rememberSdk("jdk", { ...sdk, source: "added" });
-    setSelectedKey(`jdk:${sdk.path}`);
-  };
-
-  const removeAddedJdk = (path: string) => {
-    setAddedJdks((addedJdks ?? []).filter((p) => p !== path));
-    forgetSdk("jdk", path);
-    setSelectedKey("");
-  };
+  const [probing, setProbing] = useState(false);
 
   useEffect(() => {
-    for (const { kind } of SDK_KINDS) {
-      void detectSdks(kind);
-    }
-  }, []);
+    for (const kind of kinds) void detectSdks(kind);
+  }, [kinds]);
 
-  const refreshAll = () => {
-    for (const { kind } of SDK_KINDS) {
-      void detectSdks(kind, true);
+  const rows = kinds.flatMap((kind) =>
+    registry.list(kind).map((sdk) => ({
+      ...sdk,
+      key: `${kind}:${sdk.path}`,
+      kind,
+      kindLabel: SDK_TYPES[kind].name,
+      added: registry.added(kind, sdk.path),
+    })),
+  );
+  const activeSdk = rows.find((r) => r.key === selectedKey) ?? rows[0];
+  const setting = SDK_TYPES[activeSdk?.kind ?? kinds[0] ?? "jdk"].key;
+  const current = form.useValue(setting);
+
+  const pick = async (kind: ManagedSdk, previous?: string) => {
+    setAddError(null);
+    const { title, directory, key, name } = SDK_TYPES[kind];
+    const picked = await choosePath({ directory, title: tx(title), defaultPath: previous });
+    if (!picked) return;
+    setProbing(true);
+    try {
+      const sdk = await inspectSdk(kind, picked);
+      if (!sdk) {
+        setAddError(
+          kind === "jdk"
+            ? tx`The selected directory is not a valid home for JDK: ${tildify(picked)}`
+            : tx`No valid ${name} installation found at ${tildify(picked)}.`,
+        );
+        return;
+      }
+      update(kind, sdk, previous);
+      if (previous && current === previous) form.set(key, sdk.path);
+      setSelectedKey(`${kind}:${sdk.path}`);
+    } catch (e) {
+      setAddError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setProbing(false);
     }
   };
 
-  const rows = useMemo(() => {
-    const out: Array<{
-      key: string;
-      kind: SdkKind;
-      kindLabel: string;
-      name: string;
-      version: string;
-      path: string;
-      added: boolean;
-    }> = [];
-    for (const { kind, label } of SDK_KINDS) {
-      for (const sdk of byKind[kind] ?? []) {
-        out.push({
-          key: `${kind}:${sdk.path}`,
-          kind,
-          kindLabel: label,
-          name: sdk.name,
-          version: sdk.version ?? "",
-          path: sdk.path,
-          added: kind === "jdk" && (sdk.source === "added" || (addedJdks ?? []).includes(sdk.path)),
-        });
-      }
-    }
-    return out;
-  }, [byKind, addedJdks]);
-
-  const activeSdk = rows.find((r) => r.key === selectedKey) ?? rows[0];
+  const remove = () => {
+    if (!activeSdk?.added) return;
+    update(activeSdk.kind, null, activeSdk.path);
+    if (current === activeSdk.path) form.set(setting, activeSdk.kind === "typeScript" ? "bundled" : "");
+    setSelectedKey("");
+    setAddError(null);
+  };
 
   return (
     <div className={styles.page}>
@@ -2202,11 +2177,18 @@ function SdksSection() {
               icon="plus"
               size="small"
               title="Add SDK"
+              disabled={probing}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 showContextMenu({ x: r.left, y: r.bottom + 2 }, [
-                  { label: tx("Download JDK…"), icon: "download", run: () => setDownloading(true) },
-                  { label: tx("Add JDK from Disk…"), icon: "folder-open", run: () => void addJdkFromDisk() },
+                  ...(kinds.includes("jdk")
+                    ? [{ label: tx("Download JDK…"), icon: "download" as const, run: () => setDownloading(true) }]
+                    : []),
+                  ...kinds.map((kind) => ({
+                    label: kind === "jdk" ? tx("Add JDK from Disk…") : tx`Add ${SDK_TYPES[kind].name} from Disk…`,
+                    icon: "folder-open" as const,
+                    run: () => void pick(kind),
+                  })),
                 ]);
               }}
             />
@@ -2214,11 +2196,23 @@ function SdksSection() {
               icon="minus"
               size="small"
               title="Remove SDK"
-              disabled={!activeSdk?.added}
-              onClick={() => activeSdk && removeAddedJdk(activeSdk.path)}
+              disabled={probing || !activeSdk?.added}
+              onClick={remove}
+            />
+            <IconButton
+              icon="edit"
+              size="small"
+              title="Edit SDK…"
+              disabled={probing || !activeSdk?.added}
+              onClick={() => activeSdk && void pick(activeSdk.kind, activeSdk.path)}
             />
             <span className={styles.spacer} />
-            <IconButton icon="refresh" size="small" title="Detect again" onClick={refreshAll} />
+            <IconButton
+              icon="refresh"
+              size="small"
+              title="Detect again"
+              onClick={() => kinds.forEach((kind) => void detectSdks(kind, true))}
+            />
           </div>
           {addError && (
             <div className={styles.error} role="alert">
@@ -2280,17 +2274,15 @@ function SdksSection() {
                   />
                 </dd>
               </dl>
-              {activeSdk.kind === "jdk" && (
-                <Button
-                  className={styles.sdkAction}
-                  size="small"
-                  variant="secondary"
-                  disabled={projectJdk === activeSdk.path}
-                  onClick={() => setProjectJdk(activeSdk.path)}
-                >
-                  <T>Use as Project SDK</T>
-                </Button>
-              )}
+              <Button
+                className={styles.sdkAction}
+                size="small"
+                variant="secondary"
+                disabled={current === activeSdk.path}
+                onClick={() => form.set(setting, activeSdk.path)}
+              >
+                <T>Use as Project SDK</T>
+              </Button>
             </Section>
           )}
         </div>
@@ -2300,7 +2292,7 @@ function SdksSection() {
           onClose={() => setDownloading(false)}
           onDownloaded={(sdk) => {
             setDownloading(false);
-            setProjectJdk(sdk.path);
+            form.set(SDK_TYPES.jdk.key, sdk.path);
           }}
         />
       )}
@@ -2400,11 +2392,25 @@ function structureItems(language: ReturnType<typeof useProjectLanguage>, request
   const provider = language.provider;
   return NAV_GROUPS.flatMap((g) => g.items)
     .filter(
-      (item) => item.id === requested || provider?.jvm || ["project", "modules", "dependencies"].includes(item.id),
+      (item) =>
+        item.id === requested ||
+        provider?.jvm ||
+        (item.id === "sdks" && provider?.sdks?.length) ||
+        ["project", "modules", "dependencies"].includes(item.id),
     )
     .map((item) => {
       if (item.id === "project" && provider)
         return { ...item, searchLabels: [...item.searchLabels, provider.name, ...provider.search] };
+      if (item.id === "sdks" && provider?.sdks && !provider.jvm)
+        return {
+          ...item,
+          searchLabels: [
+            ...provider.sdks.map((kind) => SDK_TYPES[kind].name),
+            "SDK home path",
+            "Use as Project SDK",
+            "Detect again",
+          ],
+        };
       if (item.id === "modules" && !provider?.jvm) return { ...item, searchLabels: MODULE_SEARCH_LABELS.sources };
       return item;
     });
@@ -2599,7 +2605,7 @@ function ProjectStructureDialogInner() {
                 {section === "libraries" && <LibrariesSection />}
                 {section === "facets" && <FacetsSection />}
                 {section === "artifacts" && <ArtifactsSection />}
-                {section === "sdks" && <SdksSection />}
+                {section === "sdks" && <SdksSection kinds={language.provider?.sdks} />}
               </div>
             </SplitPanel>
           </SplitGroup>
