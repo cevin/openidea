@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
 
-pub use discover::{detect, detect_node, jdk_sdk, node_version, python_interpreter_sdk};
+pub use discover::{detect, detect_node, inspect_sdk, jdk_sdk, node_version, python_interpreter_sdk};
 
 /// What [`detect`] looks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -66,6 +66,8 @@ pub enum SdkKind {
     Zig,
     /// .NET SDKs of the `dotnet` on the search path; `version` is what `global.json` pins.
     Dotnet,
+    /// Executables, distinct from the SDK version directories reported by each CLI.
+    DotnetCli,
     /// Flutter SDK roots.
     Flutter,
     /// `Xcode.app` bundles.

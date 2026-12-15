@@ -52,17 +52,19 @@ pub async fn sdk_detect(host: &Host, window: &str, kind: SdkKind) -> IdeResult<V
     };
     // Explicitly added interpreters belong to the user, not to the project being opened.
     // Include them in discovery for every selector, even after a different interpreter is chosen.
+    let mut languages = host.global_settings.effective().languages;
     let registered = if kind == SdkKind::Python {
-        host.global_settings.effective().languages.python.interpreters
+        languages.python.interpreters
     } else {
-        Vec::new()
+        let key = serde_json::json!(kind);
+        languages.added_sdks.remove(key.as_str().unwrap_or_default()).unwrap_or_default()
     };
     blocking_value(move || {
         let mut sdks = ide_sdk::detect(kind, root.as_deref());
         let registered = registered.into_iter().map(PathBuf::from).filter(|path| path.is_absolute());
         for path in current.into_iter().chain(registered) {
             if !sdks.iter().any(|s| *s.path == *path)
-                && let Some(sdk) = ide_sdk::python_interpreter_sdk(&path, root.as_deref())
+                && let Some(sdk) = ide_sdk::inspect_sdk(kind, &path, root.as_deref())
                 && !sdks.iter().any(|s| s.path == sdk.path)
             {
                 sdks.push(sdk);
@@ -73,14 +75,25 @@ pub async fn sdk_detect(host: &Host, window: &str, kind: SdkKind) -> IdeResult<V
     .await
 }
 
+/// Inspect a path chosen in the SDK dialog before applying settings.
+#[command(trust = outside_restricted)]
+pub async fn sdk_inspect(host: &Host, window: &str, kind: SdkKind, path: PathBuf) -> IdeResult<Option<Sdk>> {
+    host.require_trust_if_project(window)?;
+    let root = host.project(window).ok().map(|p| p.root.clone());
+    blocking_value(move || ide_sdk::inspect_sdk(kind, &path, root.as_deref())).await
+}
+
 /// The .NET SDK `dotnet` resolves in the project, the installed ones and the `global.json` that
 /// applies. Runs `dotnet` in the project folder, where `global.json` may name SDK folders inside it.
 #[command(trust = outside_restricted)]
-pub async fn sdk_dotnet_status(host: &Host, window: &str) -> IdeResult<DotnetStatus> {
+pub async fn sdk_dotnet_status(host: &Host, window: &str, executable: Option<String>) -> IdeResult<DotnetStatus> {
     host.require_trust_if_project(window)?;
     let project = host.project(window)?;
     blocking(move || {
-        let configured = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "dotnet");
+        let configured = match executable {
+            Some(path) => ide_sdk::apply::setting_path(&project.root, &path),
+            None => ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "dotnet"),
+        };
         Ok(ide_sdk::dotnet::status(&project.root, configured.as_deref()))
     })
     .await
@@ -1249,6 +1262,7 @@ mod tests {
 ide_command::domain!(
     sdk:
     sdk_detect,
+    sdk_inspect,
     sdk_dotnet_pin,
     sdk_dotnet_status,
     sdk_dotnet_user_secrets,

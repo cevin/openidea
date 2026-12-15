@@ -90,3 +90,24 @@ fn overrides_roundtrip_in_the_project_layer_without_replacing_existing_settings(
     store.set(SettingsScope::Project, key, json!("")).unwrap();
     assert!(load().effective().project_structure.primary_language.is_empty());
 }
+
+#[test]
+fn installations_are_shared_but_active_toolchains_are_project_specific() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("config");
+    let root = tmp.path().join("first");
+    let other = tmp.path().join("second");
+    std::fs::create_dir_all(root.join(".openidea")).unwrap();
+    std::fs::create_dir_all(other.join(".openidea")).unwrap();
+    let store = SettingsStore::load(&config, Some(&root));
+    let installs = ["/opt/stable/bin", "/opt/nightly/bin"];
+    store.set(SettingsScope::Global, "languages.addedSdks.rust", json!(installs)).unwrap();
+    store.set(SettingsScope::Project, "languages.rust.toolchain", json!(installs[1])).unwrap();
+    let loaded = SettingsStore::load(&config, Some(&root)).effective();
+    assert_eq!(loaded.languages.rust.toolchain, installs[1]);
+    assert_eq!(loaded.languages.added_sdks["rust"], installs);
+    std::fs::write(other.join(".openidea/settings.toml"), "[languages.addedSdks]\nrust = ['fake']\n").unwrap();
+    let second = SettingsStore::load(&config, Some(&other)).effective();
+    assert_eq!(second.languages.added_sdks["rust"], installs);
+    assert!(second.languages.rust.toolchain.is_empty());
+}

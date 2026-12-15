@@ -82,6 +82,7 @@ const USER_ONLY: &[&[&str]] = &[
     &["database", "globalSqlDialect"],
     // MDX JSX execution policy: projects must never opt themselves into automatic execution.
     &["languages", "markdown", "mdxExecution"],
+    &["languages", "addedSdks"],
 ];
 
 const PROJECT_ONLY: &[&[&str]] = &[&["languages", "java", "maven", "autoDiscover"]];

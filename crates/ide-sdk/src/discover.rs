@@ -32,6 +32,10 @@ pub fn detect(kind: SdkKind, root: Option<&Path>) -> Vec<Sdk> {
         SdkKind::Ruby => crate::ruby::detect(root),
         SdkKind::Zig => zig(),
         SdkKind::Dotnet => dotnet(),
+        SdkKind::DotnetCli => executables_in("dotnet", std::env::split_paths(&search_path()))
+            .into_iter()
+            .filter_map(|path| dotnet_cli(&path, "path"))
+            .collect(),
         SdkKind::Flutter => crate::flutter::detect(),
         SdkKind::Xcode => xcode(),
     };
@@ -55,6 +59,7 @@ fn tool_of(kind: SdkKind) -> Option<Tool> {
         | SdkKind::Rust
         | SdkKind::TypeScript
         | SdkKind::Dotnet
+        | SdkKind::DotnetCli
         | SdkKind::Flutter
         | SdkKind::Xcode => None,
     }
@@ -924,6 +929,22 @@ pub(crate) fn versioned_php_in(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<P
     found
 }
 
+fn php_sdk(path: &Path, source: &str) -> Option<Sdk> {
+    let version = query(path, &["-r", "echo PHP_VERSION;"], VERSION_TIMEOUT)?;
+    let version = version.trim();
+    if version.is_empty() {
+        return None;
+    }
+    Some(Sdk {
+        path: path.into(),
+        name: format!("PHP {version}"),
+        version: Some(version.to_owned()),
+        source: source.to_owned(),
+        home: path.parent().and_then(Path::parent).map(Into::into),
+        extra: None,
+    })
+}
+
 /// `php` CLIs: every one on `PATH` (also versioned ones, `php8.1`), Homebrew's versioned
 /// formulae, PHP version managers, Laravel Herd, and the usual Windows distributions (XAMPP, Laragon).
 fn php() -> Vec<Sdk> {
@@ -979,21 +1000,7 @@ fn php() -> Vec<Sdk> {
         }
     }
     let found = dedupe_by_real_path(found);
-    let mut sdks = par_map(&found, |(path, source)| {
-        let version = query(path, &["-r", "echo PHP_VERSION;"], VERSION_TIMEOUT)?;
-        let version = version.trim().to_owned();
-        if version.is_empty() {
-            return None;
-        }
-        Some(Sdk {
-            path: path.clone().into(),
-            name: format!("PHP {version}"),
-            version: Some(version),
-            source: (*source).to_owned(),
-            home: path.parent().and_then(Path::parent).map(Into::into),
-            extra: None,
-        })
-    });
+    let mut sdks = par_map(&found, |(path, source)| php_sdk(path, source));
     newest_first(&mut sdks);
     sdks
 }
@@ -1350,6 +1357,67 @@ fn reads_xcodes_version_plist() {
 
 /// The SDKs `dotnet --list-sdks` reports, newest first: only the `dotnet` that runs
 /// `dotnet new` can use them.
+fn dotnet_cli(path: &Path, source: &str) -> Option<Sdk> {
+    let sdks = dotnet_sdks(&query(path, &["--list-sdks"], VERSION_TIMEOUT)?);
+    let version = sdks.first()?.version.clone()?;
+    Some(Sdk {
+        path: path.into(),
+        name: format!("dotnet {version}"),
+        version: Some(version),
+        source: source.to_owned(),
+        home: path.parent().map(Into::into),
+        extra: None,
+    })
+}
+
+/// Probe one manually selected installation with the same conventions used by discovery.
+pub fn inspect_sdk(kind: SdkKind, path: &Path, root: Option<&Path>) -> Option<Sdk> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let (label, version) = match kind {
+        SdkKind::Python => return python_interpreter_sdk(path, root),
+        SdkKind::Php => return php_sdk(path, "added"),
+        SdkKind::Ruby => return crate::ruby::ruby_sdk(path, "added"),
+        SdkKind::Rust => {
+            let mut sdk = rust_sdk(path, "Rust".into(), "added", None)?;
+            if let Some(v) = &sdk.version {
+                sdk.name = format!("Rust {v}");
+            }
+            return Some(sdk);
+        }
+        SdkKind::DotnetCli => return dotnet_cli(path, "added"),
+        SdkKind::Go if path.join("bin").join(exe("go")).is_file() => ("Go", go_version(path)?),
+        SdkKind::Node => ("Node.js", node_version(path, None, &[])?),
+        SdkKind::Maven => ("Maven", maven_version(&maven_home(path)?)?),
+        SdkKind::Zig => ("Zig", query(&path.join(exe("zig")), &["version"], VERSION_TIMEOUT)?),
+        SdkKind::Flutter if crate::flutter::flutter_script(path).is_file() => {
+            ("Flutter", std::fs::read_to_string(path.join("version")).unwrap_or_default())
+        }
+        SdkKind::TypeScript
+            if crate::npm::has_ts_api(path) || crate::npm::native_typescript(path.parent()?).is_some() =>
+        {
+            let file = std::fs::read_to_string(path.parent()?.join("package.json")).ok()?;
+            let package: serde_json::Value = serde_json::from_str(&file).ok()?;
+            ("TypeScript", package["version"].as_str()?.to_owned())
+        }
+        SdkKind::Xcode if path.join("Contents/Developer/usr/bin/xcodebuild").is_file() => {
+            let plist = std::fs::read_to_string(path.join("Contents/version.plist")).ok()?;
+            ("Xcode", plist_string(&plist, "CFBundleShortVersionString")?)
+        }
+        _ => return None,
+    };
+    let version = version.trim();
+    Some(Sdk {
+        path: path.into(),
+        name: format!("{label} {version}").trim_end().to_owned(),
+        version: (!version.is_empty()).then(|| version.to_owned()),
+        source: "added".into(),
+        home: None,
+        extra: None,
+    })
+}
+
 fn dotnet() -> Vec<Sdk> {
     let Some(dotnet) = which("dotnet") else { return Vec::new() };
     dotnet_sdks(&query(&dotnet, &["--list-sdks"], VERSION_TIMEOUT).unwrap_or_default())

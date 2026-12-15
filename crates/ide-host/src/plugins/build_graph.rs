@@ -117,6 +117,7 @@ fn active_sdk_path(root: &Path, settings: &Settings, kind: SdkKind) -> Option<Pa
         SdkKind::Ruby => ide_sdk::apply::ruby_interpreter(root, settings),
         SdkKind::Zig => ide_sdk::apply::setting_path(root, &settings.languages.zig.zig),
         SdkKind::Dotnet => None,
+        SdkKind::DotnetCli => ide_sdk::apply::tool_command(root, settings, "dotnet"),
         SdkKind::Flutter => ide_sdk::apply::setting_path(root, &settings.languages.flutter.sdk),
         SdkKind::Xcode => ide_sdk::apply::setting_path(root, &settings.languages.swift.xcode),
     }
