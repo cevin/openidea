@@ -74,6 +74,7 @@ import { initProjectRoots, useDetectedRoots } from "@/platform/projectRoots";
 import { FormGroup, Row, SearchLabel, Section } from "../components/Form";
 import { detectSdks, forgetSdk, rememberSdk, useSdks, type SdkKind } from "./api";
 import { choosePath } from "@/platform/choosePath";
+import { PrimaryLanguage, useProjectLanguage } from "./ProjectLanguage";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
 import { SdkField, tildify, useDetected, useJdtlsJdk, useProjectSetting } from "./components";
 import styles from "./Sdk.module.css";
@@ -338,22 +339,19 @@ function useProjectName() {
   });
 }
 
-function ProjectSection() {
+function ProjectSection({
+  language,
+  onChange,
+}: {
+  language: ReturnType<typeof useProjectLanguage>;
+  onChange: (value: string) => void;
+}) {
   const root = useProject((s) => s.project?.root ?? null);
   const projectName = useProjectName();
   const nameId = useId();
-  const [jdk, setJdk] = useProjectSetting<string>("languages.java.jdk");
-  const [languageLevel, setLanguageLevel] = useProjectSetting<string>("languages.java.languageLevel");
-  const [compilerOutput, setCompilerOutput] = useProjectSetting<string>("projectStructure.compilerOutput");
-  const [jdtlsJdk, setJdtlsJdk] = useProjectSetting<string>("languages.java.jdtlsJdk");
-  const jdtls = useJdtlsJdk(
-    "JDK used to run the Eclipse JDT Language Server, independent of the target Project SDK.",
-    jdtlsJdk ?? "",
-  );
-  const outId = useId();
-
+  const Fields = language.provider?.component;
   return (
-    <FormGroup className={styles.projectSettings}>
+    <FormGroup className={clsx(styles.projectSettings, styles.toolchainSettings)}>
       <Section title="Project" stackFields>
         <Row label="Project name" htmlFor={nameId} hint={root ?? "No project is currently open."}>
           {root && isTauri() ? (
@@ -371,6 +369,29 @@ function ProjectSection() {
             <span className={styles.path}>{projectName.value || "Default Project"}</span>
           )}
         </Row>
+        {root && <PrimaryLanguage language={language} onChange={onChange} />}
+      </Section>
+      {language.provider?.jvm && <JvmProjectSettings />}
+      {Fields && <Fields />}
+    </FormGroup>
+  );
+}
+
+function JvmProjectSettings() {
+  const root = useProject((s) => s.project?.root ?? null);
+  const [jdk, setJdk] = useProjectSetting<string>("languages.java.jdk");
+  const [languageLevel, setLanguageLevel] = useProjectSetting<string>("languages.java.languageLevel");
+  const [compilerOutput, setCompilerOutput] = useProjectSetting<string>("projectStructure.compilerOutput");
+  const [jdtlsJdk, setJdtlsJdk] = useProjectSetting<string>("languages.java.jdtlsJdk");
+  const jdtls = useJdtlsJdk(
+    "JDK used to run the Eclipse JDT Language Server, independent of the target Project SDK.",
+    jdtlsJdk ?? "",
+  );
+  const outId = useId();
+
+  return (
+    <>
+      <Section stackFields>
         <Row
           label="SDK"
           hint="Default SDK used by modules, builds, and run configurations unless overridden at the module level."
@@ -445,7 +466,7 @@ function ProjectSection() {
           />
         </Row>
       </Section>
-    </FormGroup>
+    </>
   );
 }
 
@@ -877,7 +898,7 @@ function MemberDependencies({ members }: { members: readonly string[] }) {
   );
 }
 
-function ModulesSection() {
+function ModulesSection({ jvm }: { jvm: boolean }) {
   const root = useProject((s) => s.project?.root ?? null);
   const projectName = useProject((s) => s.project?.name ?? "");
   const model = useBuildModelData(root);
@@ -888,7 +909,7 @@ function ModulesSection() {
   const [mavenLinks, setMavenLinks] = useProjectSetting<string[]>("languages.java.maven.linkedProjects");
   const [gradleLinks, setGradleLinks] = useProjectSetting<string[] | null>("languages.java.gradle.linkedProjects");
   const [rawFacets, setFacets] = useProjectSetting<FacetConfigValid[] | undefined>("projectStructure.facets");
-  const facets = rawFacets ?? [];
+  const facets = jvm ? (rawFacets ?? []) : [];
   const [selectedFacet, setSelectedFacet] = useState<number | null>(null);
   const [tabChoice, setTabChoice] = useState<{ tab: ModuleTab; query: string }>({ tab: "sources", query: "" });
   const query = useSearchQuery();
@@ -897,7 +918,7 @@ function ModulesSection() {
     matchesTerms(["Modules", ...MODULE_SEARCH_LABELS[tab]], terms),
   );
   const [matchingTab, otherTab] = matchingTabs;
-  const subTab = matchingTab && !otherTab && tabChoice.query !== query ? matchingTab : tabChoice.tab;
+  const subTab = !jvm ? "sources" : matchingTab && !otherTab && tabChoice.query !== query ? matchingTab : tabChoice.tab;
   const [moduleError, setModuleError] = useState(false);
   const outId = useId();
   const testOutId = useId();
@@ -1039,25 +1060,29 @@ function ModulesSection() {
                       }),
                   },
                   { label: tx("Add Module Overrides…"), icon: "module", run: () => void addModule() },
-                  {
-                    label: tx("Import Module from Existing Sources…"),
-                    icon: "folder-open",
-                    run: () => void executeAction("maven.importExternal"),
-                  },
-                  { kind: "separator" },
-                  { kind: "header", label: tx("Framework") },
-                  ...FACET_KINDS.map((kind) => ({
-                    label: FACET_LABELS[kind],
-                    icon: "file-config",
-                    run: () => {
-                      const existing = facets.findIndex((f) => f.kind === kind && f.module === activeKey);
-                      if (existing >= 0) setSelectedFacet(existing);
-                      else {
-                        setFacets([...facets, newFacet(kind, activeKey)]);
-                        setSelectedFacet(facets.length);
-                      }
-                    },
-                  })),
+                  ...(jvm
+                    ? [
+                        {
+                          label: tx("Import Module from Existing Sources…"),
+                          icon: "folder-open" as const,
+                          run: () => void executeAction("maven.importExternal"),
+                        },
+                        { kind: "separator" as const },
+                        { kind: "header" as const, label: tx("Framework") },
+                        ...FACET_KINDS.map((kind) => ({
+                          label: FACET_LABELS[kind],
+                          icon: "file-config",
+                          run: () => {
+                            const existing = facets.findIndex((f) => f.kind === kind && f.module === activeKey);
+                            if (existing >= 0) setSelectedFacet(existing);
+                            else {
+                              setFacets([...facets, newFacet(kind, activeKey)]);
+                              setSelectedFacet(facets.length);
+                            }
+                          },
+                        })),
+                      ]
+                    : []),
                 ]);
               }}
             />
@@ -1140,15 +1165,17 @@ function ModulesSection() {
                 >
                   <T>Sources</T>
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  className={styles.sectionTab}
-                  aria-selected={subTab === "paths"}
-                  onClick={() => setTabChoice({ tab: "paths", query })}
-                >
-                  <T>Paths</T>
-                </button>
+                {jvm && (
+                  <button
+                    type="button"
+                    role="tab"
+                    className={styles.sectionTab}
+                    aria-selected={subTab === "paths"}
+                    onClick={() => setTabChoice({ tab: "paths", query })}
+                  >
+                    <T>Paths</T>
+                  </button>
+                )}
               </div>
 
               {subTab === "sources" && (
@@ -2302,15 +2329,7 @@ const NAV_GROUPS: Array<{
         id: "project",
         label: "Project",
         icon: "toolwindow-project",
-        searchLabels: [
-          "Project name",
-          "Project SDK",
-          "SDK",
-          "Language level",
-          "Compiler output",
-          "Language Server",
-          "JDK",
-        ],
+        searchLabels: ["Project name", "Primary language"],
       },
       {
         id: "modules",
@@ -2377,13 +2396,25 @@ const NAV_GROUPS: Array<{
   },
 ];
 
-const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+function structureItems(language: ReturnType<typeof useProjectLanguage>, requested: ProjectStructureSection) {
+  const provider = language.provider;
+  return NAV_GROUPS.flatMap((g) => g.items)
+    .filter(
+      (item) => item.id === requested || provider?.jvm || ["project", "modules", "dependencies"].includes(item.id),
+    )
+    .map((item) => {
+      if (item.id === "project" && provider)
+        return { ...item, searchLabels: [...item.searchLabels, provider.name, ...provider.search] };
+      if (item.id === "modules" && !provider?.jvm) return { ...item, searchLabels: MODULE_SEARCH_LABELS.sources };
+      return item;
+    });
+}
 
-function matchingStructureSections(query: string): StructureNavItem[] {
+function matchingStructureSections(items: StructureNavItem[], query: string): StructureNavItem[] {
   const terms = queryTerms(query);
   return terms.length
-    ? NAV_ITEMS.filter(({ label, searchLabels }) => matchesTerms([label, ...searchLabels], terms))
-    : NAV_ITEMS;
+    ? items.filter(({ label, searchLabels }) => matchesTerms([label, ...searchLabels], terms))
+    : items;
 }
 
 export function ProjectStructureDialog() {
@@ -2407,7 +2438,7 @@ function ProjectStructureStatus() {
 
 function ProjectStructureDialogInner() {
   const {
-    projectStructureSection: section,
+    projectStructureSection: requested,
     projectStructureQuery: query,
     staged,
     stagedExternal,
@@ -2425,13 +2456,16 @@ function ProjectStructureDialogInner() {
     [base, globalBase, staged, stagedExternal],
   );
 
+  const language = useProjectLanguage(String(form.useValue("projectStructure.primaryLanguage") ?? ""));
+  const items = structureItems(language, requested);
+  const section = requested;
   const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.id === section)) ?? NAV_GROUPS[0]!;
   const activeItem = activeGroup.items.find((i) => i.id === section) ?? activeGroup.items[0]!;
-  const visible = matchingStructureSections(query);
+  const visible = matchingStructureSections(items, query);
   const visibleIds = new Set(visible.map((item) => item.id));
 
   const onQuery = (value: string) => {
-    const next = matchingStructureSections(value);
+    const next = matchingStructureSections(items, value);
     const title = value.trim().toLowerCase();
     const named = next.find((item) => [item.label, tx(item.label)].some((label) => label.toLowerCase() === title));
     const selected = named ?? next.find((item) => item.id === section) ?? next[0];
@@ -2554,8 +2588,13 @@ function ProjectStructureDialogInner() {
                 )}
               </div>
               <div className={styles.psDialogBody}>
-                {section === "project" && <ProjectSection />}
-                {section === "modules" && <ModulesSection />}
+                {section === "project" && (
+                  <ProjectSection
+                    language={language}
+                    onChange={(value) => form.set("projectStructure.primaryLanguage", value)}
+                  />
+                )}
+                {section === "modules" && <ModulesSection jvm={!!language.provider?.jvm} />}
                 {section === "dependencies" && <ModuleDependenciesTab />}
                 {section === "libraries" && <LibrariesSection />}
                 {section === "facets" && <FacetsSection />}

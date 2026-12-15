@@ -98,6 +98,8 @@ test("Project Structure keeps edits across repeated shortcuts and applies them",
   await page.keyboard.press("Meta+;");
   const dialog = page.getByRole("dialog", { name: "Project Structure", exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Primary language" }).click();
+  await page.getByRole("option", { name: "Java", exact: true }).click();
   await dialog.getByLabel("Compiler output", { exact: true }).fill("out/classes");
   await page.keyboard.press("Meta+;");
   await expect(dialog.getByLabel("Compiler output", { exact: true })).toHaveValue("out/classes");

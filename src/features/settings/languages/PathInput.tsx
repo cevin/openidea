@@ -25,7 +25,7 @@ export function PathField({ k, placeholder, title, id, file, ...aria }: PathFiel
         id={id}
         mono
         className={styles.pathInput}
-        value={value}
+        value={value ?? ""}
         placeholder={placeholder}
         onChange={(e) => set(e.target.value.trim())}
         aria-label={aria["aria-label"]}

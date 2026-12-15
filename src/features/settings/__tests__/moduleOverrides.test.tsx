@@ -45,7 +45,7 @@ beforeEach(() => {
   open.mockReset();
   imported.mockReset();
   useProject.setState({
-    settings: structuredClone(DEFAULT_SETTINGS) as Settings,
+    settings: { ...structuredClone(DEFAULT_SETTINGS), projectStructure: { primaryLanguage: "java" } } as Settings,
     project: { name: "demo", root: "/project" } as never,
   });
   setContext("projectOpen", true);
@@ -204,7 +204,7 @@ describe("Project Structure module overrides", () => {
     act(() => useSettingsDialog.setState({ projectStructureOpen: false }));
     const longRoot = "/Users/dream-mini/Main/xlrj/ejsh/EJSH-very-long-project-directory";
     useProject.setState({
-      settings: structuredClone(DEFAULT_SETTINGS) as Settings,
+      settings: { ...structuredClone(DEFAULT_SETTINGS), projectStructure: { primaryLanguage: "java" } } as Settings,
       project: { name: "EJSH", root: longRoot } as never,
     });
     await act(async () => openProjectStructure("modules"));

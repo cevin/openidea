@@ -14,6 +14,10 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     isTauri: () => true,
     commands: {
       ...real.commands,
+      projectLanguages: async () => ({
+        status: "ok",
+        data: { primary: "java", languages: ["java"], evidence: ["pom.xml"] },
+      }),
       settingsSet: (...a: unknown[]) => settingsSet(...a),
       settingsGet: () => settingsGet(),
       settingsGetGlobal: () => settingsGetGlobal(),

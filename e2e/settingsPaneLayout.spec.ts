@@ -126,6 +126,8 @@ test("Live Templates gives the editor the full settings pane width and keeps var
 test("Project settings aligns the visible fields and their browse buttons", async ({ workbench: page }) => {
   await page.keyboard.press("Meta+;");
   const dialog = page.getByRole("dialog", { name: "Project Structure", exact: true });
+  await dialog.getByRole("button", { name: "Primary language" }).click();
+  await page.getByRole("option", { name: "Java", exact: true }).click();
   const fields = dialog
     .getByRole("button", { name: /^(Project SDK|Project language level|Language server JDK)$/ })
     .or(dialog.getByRole("textbox", { name: "Compiler output" }));
@@ -150,6 +152,8 @@ test("Project Structure keeps every details pane usable in a compact window", as
   await page.keyboard.press("Meta+;");
   const dialog = page.getByRole("dialog", { name: "Project Structure", exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Primary language" }).click();
+  await page.getByRole("option", { name: "Java", exact: true }).click();
   await page.setViewportSize({ width: 520, height: 760 });
   for (const section of ["Modules", "Libraries", "Facets", "Artifacts", "SDKs"]) {
     await dialog.getByRole("button", { name: section, exact: true }).click();

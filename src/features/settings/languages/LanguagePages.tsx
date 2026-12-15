@@ -314,6 +314,13 @@ export function PhpPage() {
           aria-label="PHP interpreter"
           hint="Runs PHP scripts, PHPUnit, Composer and artisan, and the PHP-based language servers (phpactor). Its folder is put first on PATH, so vendor/bin/phpunit and other #!/usr/bin/env php scripts use it too."
         />
+        <PathInput
+          k="tools.composer.path"
+          file
+          label="Composer executable"
+          placeholder="composer on PATH"
+          title="Select Composer executable or composer.phar"
+        />
         {containerTarget ? (
           <>
             <Row

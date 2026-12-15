@@ -1,6 +1,6 @@
 /**
  * Settings › Languages & Frameworks › .NET: the SDK `dotnet` uses for the project, and the
- * `sdk.version` pin in its `global.json`. Nothing is kept in the IDE's settings.
+ * `sdk.version` pin in its `global.json`. Project Structure stages the pin until Apply.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProject } from "@/platform/project";
@@ -8,6 +8,8 @@ import { call, commands, type DotnetStatus } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { IconButton, Select, Spinner, T } from "@/ui";
 import { Row, Section } from "../components/Form";
+import { useAppliedSetting, useExternalValue, usePageContext } from "../components/context";
+import { PathInput } from "./PathInput";
 import { tildify } from "./components";
 import styles from "./Sdk.module.css";
 
@@ -23,6 +25,9 @@ interface Answer {
 }
 
 export function DotnetPage() {
+  const { pageId } = usePageContext();
+  const staged = pageId === "projectStructure";
+  const executable = useAppliedSetting<string>("tools.dotnet.path");
   const root = useProject((s) => s.project?.root ?? null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,9 +54,13 @@ export function DotnetPage() {
     },
     [root],
   );
+  const pin = useExternalValue(pageId, "dotnetPin", answer?.status?.globalJson?.version ?? "", async (version) => {
+    await call(commands.sdkDotnetPin(version));
+    return version;
+  });
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, executable, pin.current]);
   const run = (change?: () => Promise<unknown>) => {
     setBusy(true);
     void load(change).finally(() => setBusy(false));
@@ -84,7 +93,10 @@ export function DotnetPage() {
   if (missing) options.push({ value: pinned, label: tx`${pinned} (not installed)`, verbatim: true, detail: "" });
 
   const problems: string[] = [];
-  if (status && !status.found) problems.push(tx("dotnet was not found on PATH."));
+  if (status && !status.found)
+    problems.push(
+      executable ? tx("The selected dotnet executable was not found.") : tx("dotnet was not found on PATH."),
+    );
   else if (status) {
     if (file?.error)
       problems.push(tx`global.json is not valid JSON, so dotnet ignores it or fails to start: ${file.error}`);
@@ -106,6 +118,16 @@ export function DotnetPage() {
         </div>
       ))}
       <Section>
+        {staged && (
+          <PathInput
+            k="tools.dotnet.path"
+            file
+            label="dotnet executable"
+            placeholder="dotnet on PATH"
+            title="Select dotnet executable"
+            hint="Apply the path to refresh the installed SDKs."
+          />
+        )}
         <Row label="SDK in use" hint={used && <div className={styles.path}>{sdkRoot(used.path)}</div>}>
           {current ? <span className={styles.path}>{effective ?? "—"}</span> : <Spinner size={14} />}
         </Row>
@@ -136,9 +158,9 @@ export function DotnetPage() {
           <span className={styles.sdkField}>
             <Select
               className={styles.sdkSelect}
-              value={pinned ?? ""}
+              value={staged ? pin.value : (pinned ?? "")}
               options={options}
-              onChange={(version) => run(() => call(commands.sdkDotnetPin(version)))}
+              onChange={(version) => (staged ? pin.set(version) : run(() => call(commands.sdkDotnetPin(version))))}
               disabled={busy || !status?.found || !!file?.error || !options.length}
               placeholder={tx("Not pinned")}
               aria-label={tx("SDK version")}

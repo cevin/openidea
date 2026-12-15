@@ -12,6 +12,7 @@ for (const theme of ["light", "dark"] as const) {
       useProject.setState({ settings });
       document.documentElement.dataset.theme = theme;
       const handlers = window.__ipc.handlers;
+      handlers.project_languages = () => ({ primary: "java", languages: ["java"], evidence: ["pom.xml"] });
       handlers.fs_read_dir = ({ path }) =>
         (path === root ? ["src"] : ["pom.xml", "src"]).map((name) => ({
           name,
