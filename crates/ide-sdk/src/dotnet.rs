@@ -42,7 +42,10 @@ pub struct DotnetStatus {
 }
 
 /// What `dotnet` makes of the project in `root`.
-pub fn status(root: &Path) -> DotnetStatus {
+pub fn status(root: &Path, configured: Option<&Path>) -> DotnetStatus {
+    if configured.is_some() {
+        return status_with(root, configured.filter(|p| p.is_file()));
+    }
     let path = ide_core::tool_path::search_path_in(root);
     status_with(root, ide_core::process::find_executable("dotnet", &path).as_deref())
 }

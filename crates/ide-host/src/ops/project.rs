@@ -207,6 +207,19 @@ pub fn project_roots(host: &Host, window: &str) -> IdeResult<ide_workspace::Proj
     Ok(host.project(window)?.roots())
 }
 
+#[command(trust = always)]
+pub async fn project_languages(
+    host: &Host,
+    window: &str,
+) -> IdeResult<ide_workspace::project_language::ProjectLanguages> {
+    let project = host.project(window)?;
+    host.blocking(move || {
+        let paths = project.index.files_matching(&project.root, ide_workspace::project_language::relevant, 100_000);
+        Ok(ide_workspace::project_language::detect(&project.root, paths.as_deref().unwrap_or_default()))
+    })
+    .await
+}
+
 /// A project attached to the window's project, with its own Project Structure.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -483,6 +496,10 @@ pub fn set_settings(
         }
         None => host.global_settings.set(SettingsScope::Global, key, value)?,
     };
+    // A presentation preference must not reconfigure language servers or rescan the project.
+    if project_scope && key == "projectStructure.primaryLanguage" {
+        return Ok(SettingsApplied { settings, project_scope, roots_changed: None });
+    }
     if let Some(p) = &current {
         p.documents.set_settings_defaults(ide_workspace::FileDefaults::from_settings(&settings, Some(&p.root)));
     }
@@ -791,6 +808,7 @@ ide_command::domain!(
     open_project,
     project_current,
     project_roots,
+    project_languages,
     project_shared,
     project_trust_list,
     project_trust_remove_location,

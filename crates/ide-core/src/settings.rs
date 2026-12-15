@@ -2733,6 +2733,8 @@ pub struct ArtifactConfig {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProjectStructureSettings {
+    /// Explicit language for the project settings. Empty selects automatic detection.
+    pub primary_language: String,
     /// Project-relative folders, `/`-separated.
     pub source_roots: Vec<String>,
     pub test_roots: Vec<String>,

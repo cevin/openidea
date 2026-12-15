@@ -313,6 +313,7 @@ export interface LanguagesValid {
 }
 
 export interface ProjectStructureValid {
+  primaryLanguage: string;
   sourceRoots: string[];
   testRoots: string[];
   resourceRoots: string[];
@@ -441,6 +442,7 @@ export const DEFAULT_LANGUAGES: LanguagesValid = {
 };
 
 export const DEFAULT_PROJECT_STRUCTURE: ProjectStructureValid = {
+  primaryLanguage: "",
   sourceRoots: [],
   testRoots: [],
   resourceRoots: [],
@@ -851,6 +853,7 @@ function validateArtifactsList(raw: unknown): ArtifactConfigValid[] {
 export function validateProjectStructure(raw: unknown): ProjectStructureValid {
   const p = obj(raw);
   return {
+    primaryLanguage: text(p.primaryLanguage, ""),
     sourceRoots: folders(p.sourceRoots),
     testRoots: folders(p.testRoots),
     resourceRoots: folders(p.resourceRoots),

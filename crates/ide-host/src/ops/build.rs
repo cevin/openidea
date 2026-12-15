@@ -325,6 +325,7 @@ fn prepare_plan(mut plan: compile::BuildPlan, root: &Path, settings: &Settings) 
         compile::BuildSystem::Cargo => "cargo",
         compile::BuildSystem::Go => "go",
         compile::BuildSystem::TypeScript => "npm",
+        compile::BuildSystem::Dotnet => "dotnet",
         _ => return Ok(plan),
     };
     for step in &mut plan.steps {
@@ -2236,7 +2237,7 @@ async fn run_dotnet_plan(
                 items: Vec::new(),
             });
         }
-        let plan = plan(&file)?;
+        let plan = prepare_plan(plan(&file)?, &root, &project.settings.effective())?;
         let result = compile::run(&root, &plan, &token, &|e| {
             let _ = on_event.send(e);
         })?;

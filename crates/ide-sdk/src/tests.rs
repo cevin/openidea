@@ -591,6 +591,30 @@ fn typescript_workspace_version() {
 }
 
 #[test]
+fn project_executables_apply_to_default_local_commands_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut settings = Settings::default();
+    settings.tools.entry("dotnet".into()).or_default().path = "sdk/dotnet".into();
+    settings.tools.entry("composer".into()).or_default().path = "tools/composer.phar".into();
+    settings.languages.php.interpreter = "bin/php".into();
+    let mut configs = [
+        run("dotnet", "dotnet", &["build"]),
+        run("composer", "composer", &["install"]),
+        run("composer", "custom/composer", &[]),
+        run("composer", "composer", &[]),
+    ];
+    configs[3].extras.target = Some("container".into());
+    apply_to_run_configs(&mut configs, root, &settings);
+    assert_eq!(Path::new(&configs[0].command), root.join("sdk/dotnet"));
+    assert_eq!(Path::new(&configs[1].command), root.join("bin/php"));
+    assert_eq!(Path::new(&configs[1].args[0]), root.join("tools/composer.phar"));
+    assert_eq!(configs[1].args[1], "install");
+    assert_eq!(configs[2].command, "custom/composer");
+    assert_eq!(configs[3].command, "composer");
+}
+
+#[test]
 fn run_configs_use_selected_interpreter_and_package_manager() {
     if cfg!(windows) {
         return; // Unix paths and shells

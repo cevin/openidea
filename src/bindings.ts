@@ -2247,6 +2247,7 @@ export const commands = {
 	/**  Previous and new keys of the drafts carried by this open request. */
 	carriedUntitled?: { [key in string]: string } | null,
 } | null>("project_current"),
+	projectLanguages: () => typedError<ProjectLanguages, IdeError>(__TAURI_INVOKE("project_languages")),
 	/**
 	 *  File › Rename Project…: the project's display name (title bar, recent
 	 *  projects); an empty `name` restores the folder name. Stored in the project's settings.
@@ -17465,6 +17466,12 @@ export type ProjectInterpreter = {
 	sdk: Sdk,
 };
 
+export type ProjectLanguages = {
+	primary: string | null,
+	languages: string[],
+	evidence: string[],
+};
+
 /**  A project-level library (Project Structure › Libraries). */
 export type ProjectLibrary = {
 	name?: string,
@@ -17498,6 +17505,8 @@ export type ProjectRoots = {
 export type ProjectStructureSettings = ProjectStructureSettings_Serialize | ProjectStructureSettings_Deserialize;
 
 export type ProjectStructureSettings_Deserialize = {
+	/**  Explicit language for the project settings. Empty selects automatic detection. */
+	primaryLanguage?: string,
 	/**  Project-relative folders, `/`-separated. */
 	sourceRoots?: string[],
 	testRoots?: string[],
@@ -17531,6 +17540,8 @@ export type ProjectStructureSettings_Deserialize = {
 };
 
 export type ProjectStructureSettings_Serialize = {
+	/**  Explicit language for the project settings. Empty selects automatic detection. */
+	primaryLanguage: string,
 	/**  Project-relative folders, `/`-separated. */
 	sourceRoots: string[],
 	testRoots: string[],

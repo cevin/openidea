@@ -1263,6 +1263,19 @@ pub fn flutter_sdk_tool(root: &Path, s: &Settings, command: &str) -> Option<Path
 /// [`tool_command`] (Godot apps live outside the search path; `flutter` / `dart` follow the
 /// Flutter SDK setting).
 pub fn resolve_run_command(config: &mut RunConfig, root: &Path, s: &Settings) {
+    if matches!(config.command.as_str(), "composer" | "dotnet")
+        && config.extras.target.as_deref().is_none_or(|target| target.is_empty() || target == "local")
+        && let Some(path) = tool_command(root, s, &config.command)
+    {
+        if config.command == "composer" && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("phar")) {
+            config.args.insert(0, path.to_string_lossy().into_owned());
+            config.command = setting_path(root, &s.languages.php.interpreter)
+                .map_or_else(|| "php".into(), |php| php.to_string_lossy().into_owned());
+        } else {
+            config.command = path.to_string_lossy().into_owned();
+        }
+        return;
+    }
     if matches!(config.command.as_str(), godot::COMMAND | "flutter" | "dart")
         && let Some(path) = tool_command(root, s, &config.command)
     {
@@ -1607,6 +1620,13 @@ pub fn configure_server(cfg: &mut LanguageServerConfig, root: &Path, server_root
     // PHP servers (phpactor, `php intelephense`-style wrappers) on the selected PHP.
     if let Some(dir) = php_dir(root, s) {
         path_dirs.push(dir);
+    }
+    if matches!(name, "roslyn-language-server" | "csharp-ls" | "fsautocomplete")
+        && let Some(dotnet) = tool_command(root, s, "dotnet")
+        && let Some(dir) = dotnet.parent()
+    {
+        path_dirs.insert(0, dir.to_path_buf());
+        cfg.env.insert("DOTNET_ROOT".into(), dir.to_string_lossy().into_owned());
     }
 
     // Gems install to the Ruby's bindir, which is not always on `PATH` (Homebrew).

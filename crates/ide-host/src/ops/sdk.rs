@@ -78,8 +78,12 @@ pub async fn sdk_detect(host: &Host, window: &str, kind: SdkKind) -> IdeResult<V
 #[command(trust = outside_restricted)]
 pub async fn sdk_dotnet_status(host: &Host, window: &str) -> IdeResult<DotnetStatus> {
     host.require_trust_if_project(window)?;
-    let root = host.project(window)?.root.clone();
-    blocking(move || Ok(ide_sdk::dotnet::status(&root))).await
+    let project = host.project(window)?;
+    blocking(move || {
+        let configured = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "dotnet");
+        Ok(ide_sdk::dotnet::status(&project.root, configured.as_deref()))
+    })
+    .await
 }
 
 /// Writes `sdk.version` to the project's `global.json`, creating the file if needed.

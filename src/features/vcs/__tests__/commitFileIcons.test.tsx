@@ -328,6 +328,7 @@ describe("Commit changes tree file icons", () => {
         {
           root: memberRoot,
           structure: {
+            primaryLanguage: "",
             sourceRoots: [],
             testRoots: [],
             resourceRoots: [],
